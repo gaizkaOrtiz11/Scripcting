@@ -37,33 +37,31 @@ rm list_diff.txt
 echo "== Task 4"
 > file_counts.txt
 for a in "./$FULL/archive.tar.gz" "./$DIFF/archive.tar.gz"; do
-    count=$(tar tvzf "$a" | grep -c '^-')
-    before=$(tar tvzf "$a" | awk '/^-/ {s += $3} END {print s + 0}')
-    after=$(stat -c %s "$a")
+    tmp=$(mktemp -d)
+    tar xzf "$a" -C "$tmp"
+    count=0
+    total_after=0
+    total_before=0
+    > "$tmp/list"
+    while read -r f; do
+        name=$(basename "$f")
+        before=$(stat -c %s "$f")
+        tar czf "$tmp/one.tar.gz" -C "$(dirname "$f")" "$name"
+        after=$(stat -c %s "$tmp/one.tar.gz")
+        rm "$tmp/one.tar.gz"
+        echo "$name $after $before" >> "$tmp/list"
+        count=$(( count + 1 ))
+        total_after=$(( total_after + after ))
+        total_before=$(( total_before + before ))
+    done < <(find "$tmp" -type f ! -name list | sort)
     {
         echo "Archive name: $a"
         echo "Number of files in the archive: $count"
-        echo "Total files size in the archive and total files size before archiving: $after $before"
+        echo "Total files size in the archive and total files size before archiving: $total_after $total_before"
+        echo "List of files (file size in the archive, file size before archiving):"
+        cat "$tmp/list"
         echo
     } >> file_counts.txt
+    rm -rf "$tmp"
 done
 cat file_counts.txt
-
-echo "== Task 5"
-tmp=$(mktemp -d)
-tar xzf "$FULL/archive.tar.gz" -C "$tmp"
-for f in $(tar tzf "$FULL/archive.tar.gz"); do
-    name=$(basename "$f")
-    orig=$(stat -c %s "$tmp/$f")
-    tar czf "$tmp/$name.tar.gz" -C "$tmp/$(dirname "$f")" "$name"
-    comp=$(stat -c %s "$tmp/$name.tar.gz")
-    echo "$name $(( comp * 100 / orig ))"
-done | sort -k2,2n > "$tmp/ratios"
-rm -rf "$tmp/files"
-{
-    echo "name ratio%"
-    awk '{print $1, $2 "%"}' "$tmp/ratios"
-    echo "Best: $(head -1 "$tmp/ratios" | cut -d' ' -f1)"
-} > compression_ratio.txt
-rm -rf "$tmp"
-cat compression_ratio.txt
