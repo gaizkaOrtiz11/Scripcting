@@ -1,0 +1,54 @@
+SERVER="${SERVER:-158.129.0.29}"
+LOGIN="${LOGIN:-$USER}"
+FILES="${FILES:-files}"
+
+remote() {
+    ssh "$LOGIN@$SERVER" "$@" < /dev/null
+}
+
+check_date() {
+    if [[ ! $1 =~ ^[0-9]{8}$ ]] || ! date -d "$1" > /dev/null 2>&1; then
+        echo "Invalid date: $1 (format YYYYMMDD)"
+        exit 1
+    fi
+}
+
+days_between() {
+    echo $(( ( $(date -d "$2" +%s) - $(date -d "$1" +%s) ) / 86400 ))
+}
+
+next_day() {
+    date -d "$1 +1 day" +%Y-%m-%d
+}
+
+remote_dates() {
+    remote "ls -1 backup/$1 2>/dev/null" | grep -o '^backup_files_[0-9]\{8\}$' | cut -d_ -f3 | sort
+}
+
+last_before() {
+    awk -v d="$1" '$1 <= d' | tail -1
+}
+
+send() {
+    local tmp=$1 name=$2 dir=$3
+    remote "mkdir -p backup/$dir && rm -rf backup/$dir/$name"
+    scp -rpq "$tmp/$name" "$LOGIN@$SERVER:backup/$dir/" < /dev/null
+    rm -rf "$tmp"
+    echo "Created backup/$dir/$name"
+}
+
+make_full() {
+    local date=$1 name="backup_files_$1" tmp
+    tmp=$(mktemp -d)
+    mkdir "$tmp/$name"
+    (cd "$FILES" && find . -type f ! -newermt "$(next_day "$date")" -exec cp -p --parents {} "$tmp/$name" \;)
+    send "$tmp" "$name" full
+}
+
+make_incremental() {
+    local date=$1 since=$2 name="backup_files_$1" tmp
+    tmp=$(mktemp -d)
+    mkdir "$tmp/$name"
+    (cd "$FILES" && find . -type f -newermt "$(next_day "$since")" ! -newermt "$(next_day "$date")" -exec cp -p --parents {} "$tmp/$name" \;)
+    send "$tmp" "$name" daily
+}
